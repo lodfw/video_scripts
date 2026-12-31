@@ -1,6 +1,7 @@
 package tw.videodl
 
 import org.json.JSONObject
+import java.io.File
 
 data class Quality(val value: String, val label: String)
 data class Video(val index: Int, val title: String, val thumbnail: String?, val seconds: Int, val qualities: List<Quality>)
@@ -38,6 +39,11 @@ object VideoLogic {
     fun cookieFile(cookieHeader: String?) = "# Netscape HTTP Cookie File\n" +
         parseCookies(cookieHeader).filterKeys { it in LOGIN_COOKIES }
             .map { (name, value) -> ".x.com\tTRUE\t/\tTRUE\t0\t$name\t$value\n" }.joinToString("")
+
+    fun writeCookieFile(folder: File, cookieHeader: String?): File {
+        folder.mkdirs()
+        return File.createTempFile("cookies", ".txt", folder).apply { writeText(cookieFile(cookieHeader)) }
+    }
 
     private val LOGIN_COOKIES = setOf("auth_token", "ct0", "twid")
 

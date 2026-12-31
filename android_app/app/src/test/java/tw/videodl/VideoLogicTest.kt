@@ -5,6 +5,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
+import kotlin.io.path.createTempDirectory
 
 class VideoLogicTest {
     @Test fun extractsUrlFromSharedText() {
@@ -44,6 +46,14 @@ class VideoLogicTest {
             ".x.com\tTRUE\t/\tTRUE\t0\tauth_token\tabc\n" +
             ".x.com\tTRUE\t/\tTRUE\t0\tct0\td=e\n" +
             ".x.com\tTRUE\t/\tTRUE\t0\ttwid\tu%3D1\n", VideoLogic.cookieFile(header))
+    }
+
+    @Test fun writesCookieFile() {
+        val folder = File(createTempDirectory().toFile(), "cookies")
+        val file = VideoLogic.writeCookieFile(folder, "auth_token=abc; ct0=d")
+        assertEquals(folder, file.parentFile)
+        assertTrue(file.readText().contains("auth_token\tabc"))
+        folder.parentFile!!.deleteRecursively()
     }
 
     @Test fun recognisesOnlyRealXLinks() {

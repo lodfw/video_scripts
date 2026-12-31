@@ -20,7 +20,7 @@ class Engine(private val context: Context) {
 
     /** 第一次使用時解壓縮工具；每 3 天自動更新，因為 X 改版後舊版會失效。 */
     @Synchronized
-    private fun prepare(onStatus: (String) -> Unit) {
+    internal fun prepare(onStatus: (String) -> Unit) {
         if (!ready) {
             onStatus("準備中，第一次使用需要一點時間…")
             YoutubeDL.getInstance().init(context)
@@ -73,7 +73,7 @@ class Engine(private val context: Context) {
         return Analysis(fetchVideos(url, true), true)
     }
 
-    private fun fetchVideos(url: String, withLogin: Boolean) = translateErrors(url, withLogin) {
+    internal fun fetchVideos(url: String, withLogin: Boolean) = translateErrors(url, withLogin) {
         val request = baseRequest(url).addOption("-J").addOption("--playlist-end", VideoLogic.MAX_VIDEOS)
         val output = withCookies(request, withLogin) { YoutubeDL.getInstance().execute(it).out }
         VideoLogic.parseVideos(output.lines().firstOrNull { it.startsWith("{") }
@@ -106,9 +106,8 @@ class Engine(private val context: Context) {
     /** cookie 檔只在執行期間存在於 App 的私有空間，用完立即刪除。 */
     private fun <T> withCookies(request: YoutubeDLRequest, withLogin: Boolean, block: (YoutubeDLRequest) -> T): T {
         if (!withLogin) return block(request)
-        val file = File.createTempFile("x", ".txt", cookieFolder.apply { mkdirs() })
+        val file = VideoLogic.writeCookieFile(cookieFolder, xCookies())
         try {
-            file.writeText(VideoLogic.cookieFile(xCookies()))
             return block(request.addOption("--cookies", file.path))
         } finally {
             file.delete()
