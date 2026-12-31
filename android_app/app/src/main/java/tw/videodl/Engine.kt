@@ -4,6 +4,8 @@ import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
 import android.provider.MediaStore
+import android.webkit.CookieManager
+import android.webkit.WebStorage
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLException
@@ -24,6 +26,7 @@ class Engine(private val context: Context) {
             YoutubeDL.getInstance().init(context)
             FFmpeg.getInstance().init(context)
             File(context.cacheDir, "downloads").deleteRecursively()
+            cookieFolder.deleteRecursively()
             ready = true
         }
         if (System.currentTimeMillis() - prefs.getLong("updated", 0) > UPDATE_INTERVAL) {
@@ -47,17 +50,40 @@ class Engine(private val context: Context) {
         YoutubeDL.getInstance().version(context) ?: "最新版"
     }
 
-    fun analyze(url: String, onStatus: (String) -> Unit): List<Video> = translateErrors {
-        prepare(onStatus)
+    val isLoggedIn get() = VideoLogic.isLoggedIn(xCookies())
+
+    private fun xCookies(): String? = CookieManager.getInstance().getCookie(X_URL)
+
+    /** 清除 App 內所有登入資訊；done 在畫面執行緒呼叫。 */
+    fun logout(done: () -> Unit) {
+        WebStorage.getInstance().deleteAllData()
+        CookieManager.getInstance().run { removeAllCookies { flush(); done() } }
+    }
+
+    /** 先以訪客身分解析；抓不到而且有登入時，才改用帳號，減少帳號被限制的風險。 */
+    fun analyze(url: String, onStatus: (String) -> Unit): Analysis {
+        translateErrors { prepare(onStatus) }
         onStatus("解析中…")
+        try {
+            return Analysis(fetchVideos(url, false), false)
+        } catch (e: UserError) {
+            if (!e.mayNeedLogin || !isLoggedIn) throw e
+        }
+        onStatus("改用你的 X 帳號解析…")
+        return Analysis(fetchVideos(url, true), true)
+    }
+
+    private fun fetchVideos(url: String, withLogin: Boolean) = translateErrors(url, withLogin) {
         val request = baseRequest(url).addOption("-J").addOption("--playlist-end", VideoLogic.MAX_VIDEOS)
-        val output = YoutubeDL.getInstance().execute(request).out
+        val output = withCookies(request, withLogin) { YoutubeDL.getInstance().execute(it).out }
         VideoLogic.parseVideos(output.lines().firstOrNull { it.startsWith("{") }
             ?: throw UserError("這個連結沒有找到影片"))
     }
 
     /** 下載後存進手機的「下載」資料夾，回傳檔案位置。 */
-    fun download(url: String, video: Video, quality: String, taskId: String, onProgress: (Int) -> Unit): Uri = translateErrors {
+    fun download(
+        url: String, video: Video, quality: String, withLogin: Boolean, taskId: String, onProgress: (Int) -> Unit,
+    ): Uri = translateErrors(url, withLogin) {
         val folder = File(context.cacheDir, "downloads/$taskId").apply { mkdirs() }
         try {
             val request = baseRequest(url)
@@ -65,7 +91,9 @@ class Engine(private val context: Context) {
                 .addOption("--playlist-items", video.index)
                 .addOption("--windows-filenames")
                 .addOption("-o", "${folder.path}/%(title).80B.%(ext)s")
-            YoutubeDL.getInstance().execute(request, taskId) { percent, _, _ -> onProgress(percent.toInt()) }
+            withCookies(request, withLogin) {
+                YoutubeDL.getInstance().execute(it, taskId) { percent, _, _ -> onProgress(percent.toInt()) }
+            }
             val file = folder.listFiles()?.maxByOrNull { it.length() } ?: throw UserError("沒有下載到影片")
             saveToDownloads(file)
         } finally {
@@ -74,6 +102,20 @@ class Engine(private val context: Context) {
     }
 
     fun cancel(taskId: String) = YoutubeDL.getInstance().destroyProcessById(taskId)
+
+    /** cookie 檔只在執行期間存在於 App 的私有空間，用完立即刪除。 */
+    private fun <T> withCookies(request: YoutubeDLRequest, withLogin: Boolean, block: (YoutubeDLRequest) -> T): T {
+        if (!withLogin) return block(request)
+        val file = File.createTempFile("x", ".txt", cookieFolder.apply { mkdirs() })
+        try {
+            file.writeText(VideoLogic.cookieFile(xCookies()))
+            return block(request.addOption("--cookies", file.path))
+        } finally {
+            file.delete()
+        }
+    }
+
+    private val cookieFolder get() = File(context.noBackupFilesDir, "cookies")
 
     private fun baseRequest(url: String) = YoutubeDLRequest(url)
         .addOption("--no-playlist").addOption("--no-warnings").addOption("--no-mtime")
@@ -102,18 +144,20 @@ class Engine(private val context: Context) {
         }
     }
 
-    private fun <T> translateErrors(block: () -> T): T = try {
+    private fun <T> translateErrors(url: String = "", withLogin: Boolean = false, block: () -> T): T = try {
         block()
     } catch (e: UserError) {
         throw e
     } catch (e: YoutubeDL.CanceledException) {
         throw UserError("已取消下載")
     } catch (e: Exception) {
-        throw VideoLogic.friendlyError(generateSequence<Throwable>(e) { it.cause }.joinToString("\n") { it.message ?: it.toString() }
-            .let { text -> if (e is YoutubeDLException) e.message ?: text else text })
+        val raw = (e as? YoutubeDLException)?.message
+            ?: generateSequence<Throwable>(e) { it.cause }.joinToString("\n") { it.message ?: it.toString() }
+        throw if (VideoLogic.isX(url)) VideoLogic.friendlyXError(raw, withLogin) else VideoLogic.friendlyError(raw)
     }
 
-    private companion object {
-        const val UPDATE_INTERVAL = 3L * 24 * 60 * 60 * 1000
+    companion object {
+        const val X_URL = "https://x.com"
+        private const val UPDATE_INTERVAL = 3L * 24 * 60 * 60 * 1000
     }
 }

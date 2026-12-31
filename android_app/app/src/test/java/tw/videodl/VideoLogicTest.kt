@@ -1,6 +1,7 @@
 package tw.videodl
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -32,6 +33,36 @@ class VideoLogicTest {
         assertEquals("best", videos[0].qualities[0].value)
         assertThrows(UserError::class.java) { VideoLogic.parseVideos("""{"entries":[]}""") }
         assertThrows(UserError::class.java) { VideoLogic.parseVideos("""{"is_live":true}""") }
+    }
+
+    @Test fun cookieFileOnlyContainsXLoginCookies() {
+        val header = "guest_id=v1; auth_token=abc; ct0=d=e; twid=u%3D1"
+        assertTrue(VideoLogic.isLoggedIn(header))
+        assertFalse(VideoLogic.isLoggedIn("auth_token=abc; ct0="))
+        assertFalse(VideoLogic.isLoggedIn(null))
+        assertEquals("# Netscape HTTP Cookie File\n" +
+            ".x.com\tTRUE\t/\tTRUE\t0\tauth_token\tabc\n" +
+            ".x.com\tTRUE\t/\tTRUE\t0\tct0\td=e\n" +
+            ".x.com\tTRUE\t/\tTRUE\t0\ttwid\tu%3D1\n", VideoLogic.cookieFile(header))
+    }
+
+    @Test fun recognisesOnlyRealXLinks() {
+        listOf("https://x.com/a/status/1", "https://mobile.twitter.com/a").forEach { assertTrue(it, VideoLogic.isX(it)) }
+        listOf("https://netflix.com/a", "https://evil.com/x.com/", "https://x.com.evil.com/", "https://x.com@evil.com/")
+            .forEach { assertFalse(it, VideoLogic.isX(it)) }
+    }
+
+    @Test fun suggestsLoginOnlyWhenItMightHelp() {
+        val hidden = "ERROR: [twitter] 1: No video could be found in this tweet"
+        VideoLogic.friendlyXError(hidden, false).let {
+            assertTrue(it.mayNeedLogin); assertTrue(it.message!!.contains("登入 X"))
+        }
+        VideoLogic.friendlyXError(hidden, true).let {
+            assertFalse(it.mayNeedLogin); assertTrue(it.message!!.contains("你的帳號"))
+        }
+        assertTrue(VideoLogic.friendlyXError("ERROR: NSFW tweet requires authentication", false).mayNeedLogin)
+        assertFalse(VideoLogic.friendlyXError("ERROR: Connection timed out", false).mayNeedLogin)
+        assertTrue(VideoLogic.friendlyXError("ERROR: Could not authenticate you", true).message!!.contains("失效"))
     }
 
     @Test fun explainsErrors() {

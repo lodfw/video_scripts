@@ -11,8 +11,9 @@ android {
         applicationId = "tw.videodl"
         minSdk = 29
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // 近年手機都是 arm64；模擬器可用 -Pabi=x86_64
         ndk { abiFilters += (project.findProperty("abi") as String? ?: "arm64-v8a") }
     }
@@ -36,4 +37,6 @@ dependencies {
     implementation("io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test.ext:junit:1.2.1")
 }

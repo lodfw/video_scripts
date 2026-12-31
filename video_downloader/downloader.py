@@ -102,7 +102,7 @@ def check_url(url):
 ERROR_RULES = [
     (BLOCKED, "不允許存取內部網路的連結"),
     (r"unsupported url", "不支援這個網站或連結"),
-    (r"no video|no media|no formats|not a video", "這個連結沒有找到影片"),
+    (r"no video|no media|no formats|not a video", "沒有找到影片；可能只有圖片，或這則貼文需要登入才能看"),
     (r"nsfw|log ?in|authenti|cookies|protected|private|not authorized|\bage\b", "這部影片需要登入或權限，無法下載"),
     (r"drm", "這部影片有 DRM 保護，無法下載"),
     (r"404|410|not found|does not exist|unavailable|suspended|deleted", "影片不存在或已被刪除"),

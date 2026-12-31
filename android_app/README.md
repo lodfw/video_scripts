@@ -23,7 +23,17 @@
 
 App 每 3 天自動更新 yt-dlp。X 剛改版時可按最下方「更新解析工具」。
 仍然失敗時，畫面上的「詳細訊息」會說明原因。
-不支援私人帳號、需登入的敏感內容、直播與 DRM 影片。
+不支援直播與 DRM 影片。
+
+## 登入 X（選用）
+
+X 會對未登入的人隱藏部分貼文（例如敏感內容）。按「登入 X」後，
+App 會先以訪客身分解析，抓不到時才改用你的帳號。
+
+- 登入頁是 X 官方網頁，App 不讀取帳號密碼，只使用登入後的 cookie。
+- cookie 只存在手機的 App 私有空間，只會傳給 X；按「登出 X」即清除。
+- 只能用帳號和密碼登入，Google 與 Apple 登入無法在 App 內使用。
+- 用帳號搭配下載工具可能違反 X 的條款，帳號有被限制的風險，建議不要用主要帳號。
 
 ## 自行編譯
 
@@ -32,6 +42,8 @@ App 每 3 天自動更新 yt-dlp。X 剛改版時可按最下方「更新解析�
 ```
 ./gradlew testReleaseUnitTest assembleRelease
 ```
+
+登入與登出的裝置測試：`./gradlew connectedDebugAndroidTest`（會清除 App 內的登入資訊）。
 
 APK 在 `app/build/outputs/apk/release/`。使用本機的 debug 金鑰簽署，
 換一台電腦編譯的版本無法直接覆蓋安裝，要先移除舊版。

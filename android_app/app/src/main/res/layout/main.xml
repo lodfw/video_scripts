@@ -20,8 +20,10 @@
             android:layout_marginTop="14dp" android:accessibilityLiveRegion="polite" android:textIsSelectable="true"
             android:textSize="16sp" android:visibility="gone" />
         <LinearLayout android:id="@+id/videos" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" />
+        <Button android:id="@+id/login" style="@style/PlainButton" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_marginTop="24dp" android:text="登入 X" />
         <Button android:id="@+id/update" style="?android:attr/borderlessButtonStyle" android:layout_width="wrap_content"
-            android:layout_height="wrap_content" android:layout_gravity="center_horizontal" android:layout_marginTop="24dp"
+            android:layout_height="wrap_content" android:layout_gravity="center_horizontal" android:layout_marginTop="8dp"
             android:text="更新解析工具" android:textColor="@color/dim" />
     </LinearLayout>
 </ScrollView>

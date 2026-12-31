@@ -5,8 +5,11 @@ import org.json.JSONObject
 data class Quality(val value: String, val label: String)
 data class Video(val index: Int, val title: String, val thumbnail: String?, val seconds: Int, val qualities: List<Quality>)
 
+/** 解析結果；withLogin 表示這則貼文要用登入身分才抓得到，下載時也要帶上。 */
+data class Analysis(val videos: List<Video>, val withLogin: Boolean)
+
 /** 可以直接顯示給使用者的錯誤；detail 是原始訊息，方便回報問題。 */
-class UserError(message: String, val detail: String? = null) : Exception(message)
+class UserError(message: String, val detail: String? = null, val mayNeedLogin: Boolean = false) : Exception(message)
 
 /** 不依賴 Android 的邏輯，可直接做單元測試。 */
 object VideoLogic {
@@ -19,6 +22,24 @@ object VideoLogic {
         // 從 X 圖片頁複製的連結會指定某張圖，去掉後才能找到同貼文的影片
         return url.replace(Regex("(/status/\\d+)/photo/\\d+"), "$1")
     }
+
+    /** 只有 X 的連結才會用到登入資訊。 */
+    fun isX(url: String) =
+        Regex("^https?://((www|m|mobile)\\.)?(x|twitter)\\.com/", RegexOption.IGNORE_CASE).containsMatchIn(url)
+
+    private fun parseCookies(header: String?): Map<String, String> = header.orEmpty().split(';')
+        .map { it.trim().split('=', limit = 2) }
+        .filter { it.size == 2 && it[0].isNotEmpty() && it[1].isNotEmpty() }
+        .associate { it[0] to it[1] }
+
+    fun isLoggedIn(cookieHeader: String?) = parseCookies(cookieHeader).keys.containsAll(listOf("auth_token", "ct0"))
+
+    /** 轉成 yt-dlp 讀得懂的 cookie 檔，網域限定 x.com。 */
+    fun cookieFile(cookieHeader: String?) = "# Netscape HTTP Cookie File\n" +
+        parseCookies(cookieHeader).filterKeys { it in LOGIN_COOKIES }
+            .map { (name, value) -> ".x.com\tTRUE\t/\tTRUE\t0\t$name\t$value\n" }.joinToString("")
+
+    private val LOGIN_COOKIES = setOf("auth_token", "ct0", "twid")
 
     fun parseVideos(json: String): List<Video> {
         val root = JSONObject(json)
@@ -58,10 +79,14 @@ object VideoLogic {
             "--merge-output-format", "mp4")
     }
 
+    private const val NO_VIDEO = "no video|no media|no formats|not a video"
+    private const val NEEDS_LOGIN = "nsfw|log ?in|authenti|cookies|protected|private|not authorized|\\bage\\b"
+
     private val errorRules = listOf(
         "unsupported url" to "不支援這個網站或連結",
-        "no video|no media|no formats|not a video" to "這則貼文沒有找到影片，可能只有圖片，或影片來自外部網站",
-        "nsfw|log ?in|authenti|cookies|protected|private|not authorized|\\bage\\b" to "這部影片需要登入或權限才能看，無法下載",
+        "could not authenticate|bad authentication" to "X 的登入已失效，請先登出再重新登入",
+        NO_VIDEO to "沒有找到影片，可能只有圖片，或影片來自外部網站",
+        NEEDS_LOGIN to "這部影片需要登入或權限才能看，無法下載",
         "drm" to "這部影片有 DRM 保護，無法下載",
         "404|410|not found|does not exist|unavailable|suspended|deleted" to "影片不存在或已被刪除",
         "429|rate.?limit" to "請求太頻繁，請過幾分鐘再試",
@@ -69,6 +94,19 @@ object VideoLogic {
         "no space left|enospc" to "手機儲存空間不足",
         "ffmpeg|ffprobe|audio codec" to "影音處理失敗，影片可能沒有聲音",
     )
+
+    /** 與 [friendlyError] 相同，但會依是否登入說明 X 貼文抓不到的原因。 */
+    fun friendlyXError(raw: String, loggedIn: Boolean): UserError {
+        val error = friendlyError(raw)
+        // X 對未登入者隱藏限制級貼文時，yt-dlp 只會回報「沒有影片」
+        if (!Regex("$NO_VIDEO|$NEEDS_LOGIN", RegexOption.IGNORE_CASE).containsMatchIn(error.detail.orEmpty())) return error
+        return when {
+            !loggedIn -> UserError("抓不到影片。這則貼文可能要登入 X 才能看（例如敏感內容），也可能沒有影片。" +
+                "可以按「登入 X」後再試。", error.detail, mayNeedLogin = true)
+            error.message!!.contains("失效") -> error
+            else -> UserError("用你的帳號也抓不到影片。貼文可能沒有影片，或你的帳號沒有權限、未開啟顯示敏感內容。", error.detail)
+        }
+    }
 
     fun friendlyError(raw: String): UserError {
         val detail = raw.lines().lastOrNull { it.contains("ERROR") } ?: raw.trim().lines().last()

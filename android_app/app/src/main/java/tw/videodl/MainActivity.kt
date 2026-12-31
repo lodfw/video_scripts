@@ -1,6 +1,7 @@
 package tw.videodl
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.ClipboardManager
 import android.content.Intent
@@ -30,7 +31,9 @@ class MainActivity : Activity() {
     private val updateButton by lazy { findViewById<Button>(R.id.update) }
     private val message by lazy { findViewById<TextView>(R.id.message) }
     private val videoList by lazy { findViewById<LinearLayout>(R.id.videos) }
+    private val loginButton by lazy { findViewById<Button>(R.id.login) }
     private var activeDownloads = 0
+    private var retryAfterLogin = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -43,12 +46,51 @@ class MainActivity : Activity() {
             if (text.isNullOrBlank()) show(message, "剪貼簿是空的，請先複製影片連結", true) else urlField.setText(text)
         }
         updateButton.setOnClickListener { update() }
+        loginButton.setOnClickListener { if (engine.isLoggedIn) confirmLogout() else confirmLogin() }
         if (savedInstanceState == null) handleShare(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleShare(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        refreshLogin()
+    }
+
+    private fun refreshLogin() {
+        loginButton.text = if (engine.isLoggedIn) "登出 X" else "登入 X"
+    }
+
+    private fun confirmLogin() {
+        AlertDialog.Builder(this).setTitle("登入 X")
+            .setMessage("登入後，App 會在訪客身分抓不到影片時，改用你的帳號。\n\n" +
+                "登入資訊只存在這支手機，只會傳給 X。\n\n" +
+                "用帳號搭配下載工具可能違反 X 的條款，帳號有被限制的風險，建議不要用主要帳號。\n\n" +
+                "請用帳號和密碼登入；Google 和 Apple 登入無法在 App 內使用。")
+            .setPositiveButton("前往登入") { _, _ ->
+                startActivityForResult(Intent(this, LoginActivity::class.java), LOGIN_REQUEST)
+            }
+            .setNegativeButton("取消", null).show()
+    }
+
+    private fun confirmLogout() {
+        AlertDialog.Builder(this).setTitle("登出 X").setMessage("會清除這支手機上 App 儲存的 X 登入資訊。")
+            .setPositiveButton("登出") { _, _ ->
+                engine.logout { if (!isDestroyed) { refreshLogin(); show(message, "已登出 X") } }
+            }
+            .setNegativeButton("取消", null).show()
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != LOGIN_REQUEST || resultCode != RESULT_OK) return
+        refreshLogin()
+        show(message, "已登入 X")
+        // 剛才因為沒登入而失敗的連結，登入後自動重試
+        if (retryAfterLogin) analyze()
     }
 
     override fun onDestroy() {
@@ -96,11 +138,17 @@ class MainActivity : Activity() {
         }
         getSystemService(InputMethodManager::class.java).hideSoftInputFromWindow(urlField.windowToken, 0)
         if (activeDownloads == 0) videoList.removeAllViews()
+        retryAfterLogin = false
         setBusy(true)
         inBackground({ engine.analyze(url, ::status) }) { result ->
             setBusy(false)
-            result.onSuccess { videos -> show(message, null); videos.forEach { addCard(url, it) } }
-                .onFailure { show(message, describe(it), true) }
+            result.onSuccess { analysis ->
+                show(message, null)
+                analysis.videos.forEach { addCard(url, it, analysis.withLogin) }
+            }.onFailure {
+                retryAfterLogin = (it as? UserError)?.mayNeedLogin == true
+                show(message, describe(it), true)
+            }
         }
     }
 
@@ -113,7 +161,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun addCard(url: String, video: Video) {
+    private fun addCard(url: String, video: Video, withLogin: Boolean) {
         val card = layoutInflater.inflate(R.layout.video, videoList, false)
         card.findViewById<TextView>(R.id.title).text = video.title
         card.findViewById<TextView>(R.id.duration).text = VideoLogic.formatTime(video.seconds)
@@ -135,12 +183,12 @@ class MainActivity : Activity() {
             }
         }
         card.findViewById<Button>(R.id.download).setOnClickListener {
-            download(card, url, video, video.qualities[group.checkedRadioButtonId - 1].value)
+            download(card, url, video, video.qualities[group.checkedRadioButtonId - 1].value, withLogin)
         }
         videoList.addView(card)
     }
 
-    private fun download(card: View, url: String, video: Video, quality: String) {
+    private fun download(card: View, url: String, video: Video, quality: String, withLogin: Boolean) {
         val button = card.findViewById<Button>(R.id.download)
         val bar = card.findViewById<ProgressBar>(R.id.progress)
         val text = card.findViewById<TextView>(R.id.status)
@@ -156,7 +204,7 @@ class MainActivity : Activity() {
         button.setOnClickListener { button.isEnabled = false; worker.execute { engine.cancel(taskId) } }
 
         inBackground({
-            engine.download(url, video, quality, taskId) { percent ->
+            engine.download(url, video, quality, withLogin, taskId) { percent ->
                 runOnUiThread {
                     bar.progress = maxOf(bar.progress, percent)
                     show(text, if (bar.progress >= 100) "處理影片中…" else "下載中 ${bar.progress}%")
@@ -169,7 +217,7 @@ class MainActivity : Activity() {
             button.text = "下載到手機"
             button.setOnClickListener {
                 val group = card.findViewById<RadioGroup>(R.id.qualities)
-                download(card, url, video, video.qualities[group.checkedRadioButtonId - 1].value)
+                download(card, url, video, video.qualities[group.checkedRadioButtonId - 1].value, withLogin)
             }
             result.onSuccess { uri ->
                 show(text, "已存到手機的「下載」資料夾")
@@ -192,5 +240,9 @@ class MainActivity : Activity() {
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
     } catch (e: ActivityNotFoundException) {
         show(message, "找不到可以播放的 App", true)
+    }
+
+    private companion object {
+        const val LOGIN_REQUEST = 1
     }
 }
