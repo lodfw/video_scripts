@@ -1,0 +1,119 @@
+package tw.videodl
+
+import android.content.ContentValues
+import android.content.Context
+import android.net.Uri
+import android.provider.MediaStore
+import com.yausername.ffmpeg.FFmpeg
+import com.yausername.youtubedl_android.YoutubeDL
+import com.yausername.youtubedl_android.YoutubeDLException
+import com.yausername.youtubedl_android.YoutubeDLRequest
+import java.io.File
+import java.io.IOException
+
+/** 在手機上執行 yt-dlp。所有函式都會花時間，必須在背景執行緒呼叫。 */
+class Engine(private val context: Context) {
+    private val prefs = context.getSharedPreferences("engine", Context.MODE_PRIVATE)
+    private var ready = false
+
+    /** 第一次使用時解壓縮工具；每 3 天自動更新，因為 X 改版後舊版會失效。 */
+    @Synchronized
+    private fun prepare(onStatus: (String) -> Unit) {
+        if (!ready) {
+            onStatus("準備中，第一次使用需要一點時間…")
+            YoutubeDL.getInstance().init(context)
+            FFmpeg.getInstance().init(context)
+            File(context.cacheDir, "downloads").deleteRecursively()
+            ready = true
+        }
+        if (System.currentTimeMillis() - prefs.getLong("updated", 0) > UPDATE_INTERVAL) {
+            onStatus("正在更新解析工具…")
+            // 更新失敗時仍可用現有版本
+            runCatching { updateNow() }
+        }
+    }
+
+    private fun updateNow() {
+        YoutubeDL.getInstance().updateYoutubeDL(context, YoutubeDL.UpdateChannel.STABLE)
+        prefs.edit().putLong("updated", System.currentTimeMillis()).apply()
+    }
+
+    @Synchronized
+    fun update(onStatus: (String) -> Unit): String = translateErrors {
+        prefs.edit().putLong("updated", System.currentTimeMillis()).apply() // 避免 prepare 重複更新
+        prepare(onStatus)
+        onStatus("正在更新解析工具…")
+        updateNow()
+        YoutubeDL.getInstance().version(context) ?: "最新版"
+    }
+
+    fun analyze(url: String, onStatus: (String) -> Unit): List<Video> = translateErrors {
+        prepare(onStatus)
+        onStatus("解析中…")
+        val request = baseRequest(url).addOption("-J").addOption("--playlist-end", VideoLogic.MAX_VIDEOS)
+        val output = YoutubeDL.getInstance().execute(request).out
+        VideoLogic.parseVideos(output.lines().firstOrNull { it.startsWith("{") }
+            ?: throw UserError("這個連結沒有找到影片"))
+    }
+
+    /** 下載後存進手機的「下載」資料夾，回傳檔案位置。 */
+    fun download(url: String, video: Video, quality: String, taskId: String, onProgress: (Int) -> Unit): Uri = translateErrors {
+        val folder = File(context.cacheDir, "downloads/$taskId").apply { mkdirs() }
+        try {
+            val request = baseRequest(url)
+                .addCommands(VideoLogic.formatArguments(quality))
+                .addOption("--playlist-items", video.index)
+                .addOption("--windows-filenames")
+                .addOption("-o", "${folder.path}/%(title).80B.%(ext)s")
+            YoutubeDL.getInstance().execute(request, taskId) { percent, _, _ -> onProgress(percent.toInt()) }
+            val file = folder.listFiles()?.maxByOrNull { it.length() } ?: throw UserError("沒有下載到影片")
+            saveToDownloads(file)
+        } finally {
+            folder.deleteRecursively()
+        }
+    }
+
+    fun cancel(taskId: String) = YoutubeDL.getInstance().destroyProcessById(taskId)
+
+    private fun baseRequest(url: String) = YoutubeDLRequest(url)
+        .addOption("--no-playlist").addOption("--no-warnings").addOption("--no-mtime")
+        .addOption("--socket-timeout", 20)
+
+    private fun saveToDownloads(file: File): Uri {
+        val resolver = context.contentResolver
+        val values = ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, file.name)
+            put(MediaStore.Downloads.MIME_TYPE, when (file.extension) {
+                "m4a" -> "audio/mp4"
+                "webm" -> "video/webm"
+                else -> "video/mp4"
+            })
+            put(MediaStore.Downloads.IS_PENDING, 1)
+        }
+        val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            ?: throw IOException("MediaStore insert failed")
+        try {
+            resolver.openOutputStream(uri)!!.use { output -> file.inputStream().use { it.copyTo(output) } }
+            resolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
+            return uri
+        } catch (e: Exception) {
+            resolver.delete(uri, null, null)
+            throw e
+        }
+    }
+
+    private fun <T> translateErrors(block: () -> T): T = try {
+        block()
+    } catch (e: UserError) {
+        throw e
+    } catch (e: YoutubeDL.CanceledException) {
+        throw UserError("已取消下載")
+    } catch (e: Exception) {
+        throw VideoLogic.friendlyError(generateSequence<Throwable>(e) { it.cause }.joinToString("\n") { it.message ?: it.toString() }
+            .let { text -> if (e is YoutubeDLException) e.message ?: text else text })
+    }
+
+    private companion object {
+        const val UPDATE_INTERVAL = 3L * 24 * 60 * 60 * 1000
+    }
+}

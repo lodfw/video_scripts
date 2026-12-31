@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">影片下載器</string>
+    <color name="bg">#12161C</color>
+    <color name="card">#1C222B</color>
+    <color name="line">#39434F</color>
+    <color name="text">#F0F3F6</color>
+    <color name="dim">#A5B0BC</color>
+    <color name="accent">#FFC247</color>
+    <color name="on_accent">#1D1500</color>
+    <color name="bad">#FF9A8B</color>
+
+    <style name="AppTheme" parent="android:Theme.Material.NoActionBar">
+        <item name="android:colorAccent">@color/accent</item>
+        <item name="android:windowBackground">@color/bg</item>
+        <item name="android:statusBarColor">@color/bg</item>
+        <item name="android:navigationBarColor">@color/bg</item>
+        <item name="android:textColorPrimary">@color/text</item>
+    </style>
+    <style name="MainButton" parent="android:Widget.Material.Button">
+        <item name="android:background">@drawable/button</item>
+        <item name="android:textColor">@color/on_accent</item>
+        <item name="android:textSize">16sp</item>
+        <item name="android:textStyle">bold</item>
+        <item name="android:minHeight">52dp</item>
+        <item name="android:stateListAnimator">@null</item>
+    </style>
+    <style name="PlainButton" parent="MainButton">
+        <item name="android:background">@drawable/field</item>
+        <item name="android:textColor">@color/text</item>
+    </style>
+</resources>

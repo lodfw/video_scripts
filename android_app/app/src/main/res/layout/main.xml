@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent" android:fillViewport="true">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:padding="16dp">
+        <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:layout_marginTop="12dp" android:layout_marginBottom="16dp"
+            android:text="@string/app_name" android:textSize="26sp" android:textStyle="bold" />
+        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content">
+            <EditText android:id="@+id/url" android:layout_width="0dp" android:layout_height="52dp"
+                android:layout_weight="1" android:background="@drawable/field" android:hint="貼上影片連結"
+                android:importantForAutofill="no" android:inputType="textUri" android:imeOptions="actionGo"
+                android:paddingHorizontal="14dp" android:textColor="@color/text" android:textColorHint="@color/dim" android:textSize="16sp" />
+            <Button android:id="@+id/paste" style="@style/PlainButton" android:layout_width="wrap_content"
+                android:layout_height="52dp" android:layout_marginStart="8dp" android:text="貼上" />
+        </LinearLayout>
+        <Button android:id="@+id/analyze" style="@style/MainButton" android:layout_width="match_parent"
+            android:layout_height="wrap_content" android:layout_marginTop="12dp" android:text="解析影片" />
+        <TextView android:id="@+id/message" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="14dp" android:accessibilityLiveRegion="polite" android:textIsSelectable="true"
+            android:textSize="16sp" android:visibility="gone" />
+        <LinearLayout android:id="@+id/videos" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" />
+        <Button android:id="@+id/update" style="?android:attr/borderlessButtonStyle" android:layout_width="wrap_content"
+            android:layout_height="wrap_content" android:layout_gravity="center_horizontal" android:layout_marginTop="24dp"
+            android:text="更新解析工具" android:textColor="@color/dim" />
+    </LinearLayout>
+</ScrollView>

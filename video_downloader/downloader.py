@@ -41,7 +41,9 @@ def extract_url(text):
     match = re.search(r"https?://[!-~]+", text)
     if not match:
         raise UserError("找不到有效的連結，請貼上 http 或 https 開頭的網址")
-    return match.group().rstrip(".,;!)\"'>")
+    url = match.group().rstrip(".,;!)\"'>")
+    # 從 X 圖片頁複製的連結會指定某張圖，去掉後才能找到同貼文的影片
+    return re.sub(r"(/status/\d+)/photo/\d+", r"\1", url)
 
 
 def is_public(ip):

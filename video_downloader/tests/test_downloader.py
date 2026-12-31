@@ -70,6 +70,11 @@ def test_extract_url_from_shared_text():
     assert d.extract_url("快看https://x.com/a/status/12。") == "https://x.com/a/status/12"
 
 
+def test_photo_link_still_finds_video():
+    assert d.extract_url("https://x.com/a/status/12/photo/1?s=20") == "https://x.com/a/status/12?s=20"
+    assert d.extract_url("https://x.com/a/status/12/video/2") == "https://x.com/a/status/12/video/2"
+
+
 @pytest.mark.parametrize("text", ["", "hello", "ftp://a.com/x", "file:///etc/passwd"])
 def test_extract_url_rejects_non_links(text):
     with pytest.raises(d.UserError):
